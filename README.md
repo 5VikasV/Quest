@@ -94,6 +94,16 @@ Use the sidebar to switch between the triage desk, ticket library, and workflow 
 
 ### Current verification
 
-After the dashboard and assessment fixes, 17 automated tests pass. Browser checks verified desktop submission, ticket library search, and a 390-pixel mobile layout with no horizontal overflow.
+The current regression suite has 23 passing automated tests, including Incident radar. Browser checks verified desktop submission, ticket library search, and a 390-pixel mobile layout with no horizontal overflow.
 
 The latest full HiDevs run passed 10/10 basic checks and 10/10 input/tool-failure checks. After clarifying empty-search explanations, the focused Level 3 run passed 10/10 answer-quality checks with a 99.1% score. These results come from a full run followed by a focused Level 3 rerun. LLM judge scores may vary between runs.
+
+## Incident radar
+
+Incident radar turns linked duplicate reports into a time-based investigation signal. Open it from the sidebar to see parent issues receiving at least three linked reports in the last 60 minutes and at least twice the count in the preceding 60 minutes. Each signal includes report counts, an evidence timeline, supporting descriptions, and a downloadable investigation brief.
+
+Use **Preview a sample spike** to explore five synthetic reports. Preview records are held in memory and never saved or counted in your live queue. Live signals are recomputed on page refresh using existing duplicate links, with no extra model calls. Reopening a duplicate removes it from the cluster. The detector deduplicates report IDs and excludes future dates, invalid timestamps, missing parents, and cross-product links. It uses the same bounded ticket snapshot as the dashboard, so very large histories may omit older parent issues.
+
+This is a heuristic for investigation. It cannot confirm a shared root cause, outage, or number of affected customers. Steady report volume below the growth threshold does not trigger a signal. Reports older than the two-hour comparison window drop out automatically.
+
+The design draws on [Zendesk's problem/incident relationships](https://support.zendesk.com/hc/en-us/articles/4408835103898-Working-with-problem-and-incident-tickets) and [Atlassian's incident detection and assessment workflow](https://www.atlassian.com/incident-management/itsm/major-incident-management). Quest combines those patterns with its existing semantic duplicate links and explicit time-window evidence.

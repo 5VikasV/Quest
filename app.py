@@ -1,5 +1,6 @@
 """Streamlit entry point for Quest's synthetic support desk."""
 
+from datetime import UTC, datetime
 from html import escape
 
 import logging
@@ -11,6 +12,7 @@ import streamlit as st
 from qdrant_client import QdrantClient
 
 from quest.demo_data import DEMO, SEEDS
+from quest.radar import detect_incidents, preview_incident
 from quest.storage import LocalEmbedder, QdrantStore
 from quest.triage import AREAS, Policy, Report, Triage, TriageUnavailable
 
@@ -79,7 +81,7 @@ with st.sidebar:
     st.html('<div class="workspace-switch"><span class="workspace-avatar">Q</span><div><strong>Support workspace</strong><span>Personal · Local storage</span></div></div>')
     st.html('<div class="nav-heading">WORKSPACE</div>')
     page = st.radio(
-        'Workspace', ['Triage desk', 'Ticket library', 'How it works'],
+        'Workspace', ['Triage desk', 'Ticket library', 'How it works', 'Incident radar'],
         label_visibility='collapsed', key='navigation',
     )
     st.html(f'<div class="queue-heading">YOUR QUEUE</div><div class="sidebar-stats"><div><strong>{open_count}</strong><span>Open issues</span></div><div><strong>{review_count}</strong><span>Need review</span></div></div>')
@@ -126,7 +128,8 @@ if page == 'Triage desk':
     st.write('Find the signal in your support queue. Check a report, connect related issues, and keep work moving.')
 else:
     st.title(page)
-    st.write('Explore the reports behind your support queue.' if page == 'Ticket library' else 'A clear path from incoming report to saved decision.')
+    descriptions = {'Ticket library': 'Explore the reports behind your support queue.', 'How it works': 'A clear path from incoming report to saved decision.', 'Incident radar': 'Spot a growing issue behind repeated reports, with the evidence to investigate.'}
+    st.write(descriptions[page])
 
 if page != 'How it works':
     with st.container(key="queue_summary"):
@@ -213,6 +216,39 @@ elif page == 'Ticket library':
                 st.button('Reopen as a separate issue', key='reopen_' + ticket.ticket_id, on_click=reopen, args=(UUID(ticket.ticket_id.removeprefix('Q-')),))
     if len(filtered) > 50:
         st.caption('Showing the latest 50 matches. Narrow your search to find a specific report.')
+
+elif page == 'Incident radar':
+    now = datetime.now(UTC)
+    preview = st.toggle('Preview a sample spike', key='radar_preview')
+    if preview:
+        st.info('Synthetic preview. These reports are not saved and do not affect your live queue.')
+    signals = detect_incidents(preview_incident(now) if preview else tickets, now)
+    st.caption('Flags at least 3 linked reports in 60 minutes, with at least twice the volume of the previous 60 minutes. Updates when this page refreshes.')
+    st.button('Refresh signals', key='refresh_radar')
+    if not signals:
+        st.success('No growing report bursts detected.')
+        st.write('Use the sample preview to explore a burst, or return after more related reports arrive.')
+    for signal in signals:
+        with st.container(border=True):
+            st.warning('Potential incident · Investigate')
+            st.subheader(signal.parent.report.subject)
+            st.caption(signal.parent.report.product_area + ' · ' + signal.parent.ticket_id)
+            current_window, last_window = st.columns(2)
+            current_window.metric('Linked reports · last hour', len(signal.reports))
+            last_window.metric('Linked reports · previous hour', signal.previous_count)
+            st.write('A rising cluster of linked reports may indicate a wider problem. Confirm the symptoms and impact before escalating.')
+            st.markdown('**Report timeline**')
+            st.dataframe([
+                {'Time (UTC)': datetime.fromisoformat(report.created_at).astimezone(UTC).strftime('%H:%M:%S'),
+                 'Ticket': report.ticket_id, 'Subject': report.report.subject}
+                for report in signal.reports
+            ], hide_index=True, width='stretch')
+            with st.expander('Inspect the supporting reports'):
+                for report in signal.reports:
+                    st.text(report.ticket_id + ' · ' + report.report.subject)
+                    st.write(report.report.description)
+            st.download_button('Download investigation brief', data=signal.brief(), file_name='quest-investigation.txt', mime='text/plain', key='brief_' + signal.parent.ticket_id)
+    st.caption('Counts refer to reports, not unique customers. Reopening an incorrect duplicate removes that link from this signal. Baseline windows use UTC.')
 
 else:
     for title, copy in [('Describe the issue', 'Add the symptoms and affected product. Specific details help distinguish similar reports.'), ('Find related open tickets', 'Semantic search compares the meaning of reports within the same product area.'), ('Make a decision', 'Strong matches are linked. Distinct issues become open tickets. Ambiguous reports go to review.'), ('Keep the evidence', 'Each saved report retains its decision and candidate matches. Reopen a duplicate if it needs its own investigation.')]:

@@ -51,3 +51,17 @@ def test_sidebar_review_shortcut(tmp_path, monkeypatch):
     assert not app.exception
     assert app.radio(key="navigation").value == "Ticket library"
     assert app.selectbox(key="library_status").value == "Needs review"
+
+
+def test_incident_radar_preview_keeps_live_queue_unchanged(tmp_path, monkeypatch):
+    monkeypatch.setenv("QUEST_HOME", str(tmp_path))
+    monkeypatch.setattr("quest.storage.LocalEmbedder", lambda path: DemoEmbedder())
+    app = AppTest.from_file("app.py").run(timeout=30)
+    before = app.metric[0].value
+    app.radio(key="navigation").set_value("Incident radar").run()
+    app.toggle(key="radar_preview").set_value(True).run()
+    assert not app.exception
+    assert app.warning[0].value == "Potential incident · Investigate"
+    assert app.metric[-2].value == "5"
+    app.radio(key="navigation").set_value("Triage desk").run()
+    assert app.metric[0].value == before
