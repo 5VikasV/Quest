@@ -1,9 +1,11 @@
 """Streamlit entry point for Quest's synthetic support desk."""
 
+from html import escape
+
 import logging
 import os
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import streamlit as st
 from qdrant_client import QdrantClient
@@ -12,7 +14,7 @@ from quest.demo_data import DEMO, SEEDS
 from quest.storage import LocalEmbedder, QdrantStore
 from quest.triage import AREAS, Policy, Report, Triage, TriageUnavailable
 
-st.set_page_config(page_title="Quest | Ticket triage", layout="wide")
+st.set_page_config(page_title="Quest | Ticket triage", page_icon="✦", layout="wide")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("quest.app")
 
@@ -45,92 +47,160 @@ def load_example() -> None:
     st.session_state.area = example.product_area
 
 
-st.title("Quest")
-st.caption("Support desk · Ticket triage")
-st.write("Submit a support report to find related open tickets and save a triage decision.")
-st.caption("Use synthetic tickets in this local demo.")
+styles = (Path(__file__).parent / "quest" / "style.css").read_text()
+st.html(f"<style>{styles}</style>")
+
+with st.sidebar:
+    st.html('<div class="brand"><span class="brand-mark">✦</span> quest<span class="brand-period">.</span></div>')
+    st.caption('SUPPORT WORKSPACE')
+    page = st.radio('Workspace', ['Triage desk', 'Ticket library', 'How it works'], label_visibility='collapsed')
+    st.divider()
+    st.markdown('**Local workspace**')
+    st.caption('Your ticket data stays on this computer. Use synthetic reports in this demo.')
+    st.caption('Dashboard decisions use the calibrated semantic policy.')
 
 try:
-    with st.spinner("Preparing the ticket index and local model…"):
+    with st.spinner('Opening your workspace…'):
         triage = boot()
 except Exception as exc:
-    logger.error("startup_failed error_type=%s", type(exc).__name__)
-    st.error("Quest could not start. Check the data directory, model download, and configuration.")
+    logger.error('startup_failed error_type=%s', type(exc).__name__)
+    st.error('Quest could not start. Check the data directory, model download, and configuration.')
     st.stop()
 
-intake, outcome = st.columns([1, 1], gap="large")
-with intake:
-    st.subheader("New report")
-    st.selectbox(
-        "Fill a demo report",
-        list(DEMO),
-        index=None,
-        key="example",
-        on_change=load_example,
-    )
-    with st.form("report"):
-        subject = st.text_input("Subject", max_chars=120, key="subject")
-        description = st.text_area("Description", max_chars=1500, key="description")
-        area = st.selectbox("Product area", AREAS, key="area")
-        submit = st.form_submit_button("Triage ticket", type="primary")
-    if submit:
-        st.session_state.pop("result", None)
-        try:
-            report = Report(subject, description, area)
-            attempted = st.session_state.get("attempt")
-            request_id = attempted[1] if attempted and attempted[0] == report else uuid4()
-            st.session_state.attempt = (report, request_id)
-            with st.spinner("Checking open tickets…"):
-                st.session_state.result = triage.submit(request_id, report)
-        except (ValueError, TriageUnavailable) as exc:
-            st.error(str(exc))
-
-with outcome:
-    st.subheader("Triage result")
-    result = st.session_state.get("result")
-    if result is None:
-        st.info("Submit a report to see the decision and matching tickets.")
-    else:
-        decision = result.decision
-        if decision.status == "needs_review":
-            st.warning(LABELS[decision.status])
-        else:
-            st.success(LABELS[decision.status])
-        st.text(f"Saved ticket: {result.ticket_id}")
-        if decision.parent_ticket_id:
-            st.text(f"Linked ticket: {decision.parent_ticket_id}")
-        st.write(decision.reason)
-        if result.candidates:
-            st.dataframe([
-                {"Ticket": item.ticket_id, "Subject": item.subject, "Similarity": round(item.score, 3)}
-                for item in result.candidates
-            ], hide_index=True, width="stretch")
-
-st.subheader("Ticket history")
 try:
     with triage.lock:
-        tickets = triage.store.recent()
-    st.dataframe([
-        {
-            "Ticket": ticket.ticket_id,
-            "Subject": ticket.report.subject,
-            "Product": ticket.report.product_area,
-            "Status": "Open" if ticket.decision.status == "open" else LABELS[ticket.decision.status],
-            "Linked ticket": ticket.decision.parent_ticket_id,
-        }
-        for ticket in tickets
-    ], hide_index=True, width="stretch")
+        tickets = triage.store.recent(limit=10000)
 except Exception as exc:
-    logger.error("history_failed error_type=%s", type(exc).__name__)
-    st.error("Ticket history is temporarily unavailable.")
+    logger.error('history_failed error_type=%s', type(exc).__name__)
+    st.error('Ticket history is unavailable. Refresh to try again.')
+    st.stop()
 
-if result is not None and result.decision.status == "duplicate":
-    if st.button("Reopen this duplicate as a separate issue"):
-        try:
-            with triage.lock:
-                triage.store.reopen_duplicate(st.session_state.attempt[1])
-                st.session_state.result = triage.store.get(st.session_state.attempt[1])
-            st.rerun()
-        except Exception as exc:
-            logger.error("reopen_failed error_type=%s", type(exc).__name__)
-            st.error("Quest could not confirm the change. Refresh and check ticket history.")
+
+def badge(status):
+    labels = {'open': 'Open', 'duplicate': 'Duplicate', 'needs_review': 'Needs review'}
+    return f'<span class="status {status}">{labels[status]}</span>'
+
+
+def show_candidates(candidates):
+    if not candidates:
+        st.caption('No matching open tickets in this product area.')
+    for candidate in candidates:
+        score = max(0.0, min(1.0, candidate.score))
+        st.html(f'''<div class="candidate"><div class="candidate-top"><span class="ticket-ref">{escape(candidate.ticket_id)}</span><span class="score">{score:.0%} similarity</span></div><div class="candidate-title">{escape(candidate.subject)}</div><div class="score-track"><span style="width:{score * 100:.1f}%"></span></div></div>''')
+
+
+def reopen(request_id):
+    try:
+        with triage.lock:
+            triage.store.reopen_duplicate(request_id)
+            if st.session_state.get('attempt') and st.session_state.attempt[1] == request_id:
+                st.session_state.result = triage.store.get(request_id)
+        st.rerun()
+    except Exception as exc:
+        logger.error('reopen_failed error_type=%s', type(exc).__name__)
+        st.error('Quest could not confirm the change. Refresh and check ticket history.')
+
+
+st.caption('WORKSPACE / ' + page.upper())
+if page == 'Triage desk':
+    st.title('Every report, in the right place.')
+    st.write('Find the signal in your support queue. Check a report, connect related issues, and keep work moving.')
+else:
+    st.title(page)
+    st.write('Explore the reports behind your support queue.' if page == 'Ticket library' else 'A clear path from incoming report to saved decision.')
+
+if page != 'How it works':
+    with st.container(key="queue_summary"):
+        metrics = st.columns(4)
+        for column, label, value in zip(metrics, ['Total reports', 'Open issues', 'Duplicates linked', 'Awaiting review'], [len(tickets), sum(t.decision.status == 'open' for t in tickets), sum(t.decision.status == 'duplicate' for t in tickets), sum(t.decision.status == 'needs_review' for t in tickets)]):
+            with column:
+                st.metric(label, value)
+    if len(tickets) == 10000:
+        st.caption('Showing the latest 10,000 reports.')
+
+if page == 'Triage desk':
+    intake, outcome = st.columns([1.05, 1], gap='large')
+    with intake, st.container(border=True, key='intake_panel'):
+        st.subheader('New support report')
+        st.caption('Describe what happened and which part of the product is affected.')
+        st.selectbox('Try a sample report', list(DEMO), index=None, key='example', on_change=load_example, placeholder='Choose a demo scenario…')
+        with st.form('report'):
+            subject = st.text_input('Subject', max_chars=120, key='subject', placeholder='e.g. Checkout fails after applying a discount')
+            description = st.text_area('What happened?', max_chars=1500, key='description', height=160, placeholder='Include the symptoms, steps to reproduce, and any error message.')
+            area = st.selectbox('Product area', AREAS, key='area')
+            submit = st.form_submit_button('Triage ticket', type='primary', width='stretch')
+        if submit:
+            st.session_state.pop('result', None)
+            try:
+                report = Report(subject, description, area)
+                attempted = st.session_state.get('attempt')
+                request_id = attempted[1] if attempted and attempted[0] == report else uuid4()
+                st.session_state.attempt = (report, request_id)
+                with st.spinner('Comparing this report with open tickets…'):
+                    st.session_state.result = triage.submit(request_id, report)
+                st.rerun()
+            except (ValueError, TriageUnavailable) as exc:
+                st.error(str(exc))
+    with outcome, st.container(border=True, key='outcome_panel'):
+        st.subheader('Decision & evidence')
+        result = st.session_state.get('result')
+        if result is None:
+            st.html('<div class="empty-state"><div class="empty-symbol">✦</div><h3>Ready for your next report</h3><p>Submit a ticket to see the decision, matching issues, and evidence together.</p></div>')
+            st.caption('Reports are compared against open issues in the same product area.')
+        else:
+            decision = result.decision
+            if decision.status == 'needs_review':
+                st.warning(LABELS[decision.status])
+            else:
+                st.success(LABELS[decision.status])
+            st.markdown('**' + result.report.subject.replace('*', '') + '**')
+            st.write(decision.reason)
+            st.caption('SAVED REPORT')
+            st.html(f'<div class="ticket-id">{escape(result.ticket_id)}</div>')
+            if decision.parent_ticket_id:
+                st.caption('LINKED TO')
+                st.html(f'<div class="ticket-id">{escape(decision.parent_ticket_id)}</div>')
+            st.markdown('**Closest open issues**')
+            show_candidates(result.candidates)
+            if decision.status == 'duplicate':
+                st.button('Reopen this duplicate as a separate issue', key='reopen_result', on_click=reopen, args=(st.session_state.attempt[1],), width='stretch')
+    st.subheader('Recent activity')
+    if not tickets:
+        st.info('Your saved reports will appear here.')
+    for ticket in tickets[:5]:
+        st.html(f'<div class="activity"><div><span class="activity-title">{escape(ticket.report.subject)}</span><div class="activity-meta">{escape(ticket.report.product_area)} · {escape(ticket.ticket_id)} · {escape(ticket.created_at[:10])}</div></div>{badge(ticket.decision.status)}</div>')
+
+elif page == 'Ticket library':
+    search, product, status = st.columns([2, 1, 1])
+    query = search.text_input('Search tickets', placeholder='Search subject, description, or ticket ID…')
+    area_filter = product.selectbox('Product area', ['All products', *AREAS])
+    status_filter = status.selectbox('Status', ['All statuses', 'Open', 'Duplicate', 'Needs review'])
+    status_map = {'Open': 'open', 'Duplicate': 'duplicate', 'Needs review': 'needs_review'}
+    filtered = [t for t in tickets if (not query or query.casefold() in (t.ticket_id + ' ' + t.report.text).casefold()) and (area_filter == 'All products' or t.report.product_area == area_filter) and (status_filter == 'All statuses' or t.decision.status == status_map[status_filter])]
+    st.caption(f'{len(filtered)} reports found')
+    if not filtered:
+        st.info('No reports match these filters. Try another search or status.')
+    for ticket in filtered[:50]:
+        with st.expander(f'{ticket.report.subject} · {ticket.report.product_area} · {"Open" if ticket.decision.status == "open" else LABELS[ticket.decision.status]}'):
+            st.html(badge(ticket.decision.status))
+            st.caption(ticket.ticket_id + ' · ' + ticket.created_at[:19].replace('T', ' ') + ' UTC')
+            st.write(ticket.report.description)
+            st.markdown('**Decision**')
+            st.write(ticket.decision.reason)
+            if ticket.decision.parent_ticket_id:
+                st.html(f'<div class="ticket-id">{escape(ticket.decision.parent_ticket_id)}</div>')
+            show_candidates(ticket.candidates)
+            if ticket.decision.status == 'duplicate':
+                st.button('Reopen as a separate issue', key='reopen_' + ticket.ticket_id, on_click=reopen, args=(UUID(ticket.ticket_id.removeprefix('Q-')),))
+    if len(filtered) > 50:
+        st.caption('Showing the latest 50 matches. Narrow your search to find a specific report.')
+
+else:
+    for title, copy in [('Describe the issue', 'Add the symptoms and affected product. Specific details help distinguish similar reports.'), ('Find related open tickets', 'Semantic search compares the meaning of reports within the same product area.'), ('Make a decision', 'Strong matches are linked. Distinct issues become open tickets. Ambiguous reports go to review.'), ('Keep the evidence', 'Each saved report retains its decision and candidate matches. Reopen a duplicate if it needs its own investigation.')]:
+        with st.container(border=True):
+            st.subheader(title)
+            st.write(copy)
+    with st.expander('How dashboard decisions are made'):
+        st.write('The dashboard uses local embeddings and configurable similarity thresholds. Similarity measures relatedness, rather than certainty that two issues have the same cause.')
+        st.json({'review_threshold': triage.policy.review_score, 'duplicate_threshold': triage.policy.duplicate_score, 'required_lead': triage.policy.duplicate_margin})
+        st.caption('The separate HiDevs assessment entry uses OpenAI to compare retrieved evidence.')

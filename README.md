@@ -86,4 +86,14 @@ uv run hidevs-eval preflight --config agent_config.yaml
 uv run hidevs-eval eval --config agent_config.yaml
 ```
 
-The config maps the platform names to the assessment entry and real Qdrant operations. Error replies retain all required output fields and report failure. The saved duplicate report references the existing parent ticket.
+The config maps the platform names to the assessment entry and real Qdrant operations. Error replies retain all required output fields and report failure. The assessment returns an existing parent reference for duplicates without filing another ticket. New issues are saved and return an explicit `none` match. Weak retrieval matches below the configured review threshold are excluded.
+
+## Dashboard workspace
+
+Use the sidebar to switch between the triage desk, ticket library, and workflow guide. The triage desk shows queue totals, saved decisions, candidate similarity bars, and recent activity. The library searches report text and IDs, filters by product and status, and expands each report for its evidence and reviewer actions. Duplicate reports can be reopened from either the result panel or the library. The dashboard uses responsive layouts and a light theme.
+
+### Current verification
+
+After the dashboard and assessment fixes, 17 automated tests pass. Browser checks verified desktop submission, ticket library search, and a 390-pixel mobile layout with no horizontal overflow.
+
+The latest full HiDevs run passed 10/10 basic checks and 10/10 input/tool-failure checks. After clarifying empty-search explanations, the focused Level 3 run passed 10/10 answer-quality checks with a 99.1% score. These results come from a full run followed by a focused Level 3 rerun. LLM judge scores may vary between runs.

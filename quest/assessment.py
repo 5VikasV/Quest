@@ -17,7 +17,7 @@ from uuid import uuid4
 
 from qdrant_client import QdrantClient, models
 from quest.storage import LocalEmbedder, QdrantStore
-from quest.triage import Decision, Report
+from quest.triage import Decision, Policy, Report
 
 
 @lru_cache(maxsize=1)
@@ -33,7 +33,7 @@ def qdrant_upsert(store, report, decision, candidates=(), ticket_id=None):
 
 
 def qdrant_search(store, report):
-    return store.search(report)
+    return store.search(report, score_threshold=Policy.from_env().review_score)
 
 
 def model_decision(text, evidence):
@@ -49,7 +49,9 @@ def model_decision(text, evidence):
                 "the same symptoms and affected feature, not merely the same topic. Return a JSON object "
                 "with verdict (duplicate or new), match (the exact existing ticket ID for a duplicate, "
                 "otherwise an empty string), and reason (a short evidence-grounded explanation). "
-                "When no retrieved ticket describes the same issue, choose new."
+                "When no retrieved ticket describes the same issue, choose new. An empty candidates list "
+                "means search found no relevant open tickets. It does not mean the database has no tickets. "
+                "Explain that no matching open issue was found, without claiming the database is empty."
             )},
             {"role": "user", "content": json.dumps({"incoming_report": text, "candidates": evidence})},
         ],
@@ -122,15 +124,19 @@ def run(tickets=None, text=""):
                 raise ValueError("Missing decision explanation.")
             decision = Decision("duplicate" if verdict == "duplicate" else "open",
                                 answer["reason"], match if verdict == "duplicate" else None)
-            stage = "save"
-            saved = qdrant_upsert(store, report, decision, candidates)
-            reply["tool_trace"].append({"name": "qdrant.upsert"})
-            reply.update(
-                report=f"{decision.reason} Saved ticket {saved}.",
-                verdict="duplicate" if decision.status == "duplicate" else "new",
-                match=decision.parent_ticket_id or "",
-                stored="yes", status="complete",
-            )
+            if decision.status == "duplicate":
+                reply.update(
+                    report=f"Duplicate of {match}. {decision.reason}",
+                    verdict="duplicate", match=match, stored="no", status="complete",
+                )
+            else:
+                stage = "save"
+                qdrant_upsert(store, report, decision, candidates)
+                reply["tool_trace"].append({"name": "qdrant.upsert"})
+                reply.update(
+                    report=f"New ticket filed. {decision.reason}",
+                    verdict="new", match="none", stored="yes", status="complete",
+                )
     except Exception as exc:
         logger.error("assessment_failed stage=%s error_type=%s", stage, type(exc).__name__)
         if isinstance(exc, AttributeError):

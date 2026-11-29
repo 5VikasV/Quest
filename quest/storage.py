@@ -42,7 +42,7 @@ class QdrantStore:
         points = self.client.retrieve(COLLECTION, ids=[str(request_id)], with_payload=True)
         return self._read_ticket(points[0].payload or {}) if points else None
 
-    def search(self, report: Report) -> tuple[Candidate, ...]:
+    def search(self, report: Report, score_threshold: float | None = None) -> tuple[Candidate, ...]:
         response = self.client.query_points(
             COLLECTION,
             query=self.embedder.embed(report.text),
@@ -54,6 +54,7 @@ class QdrantStore:
             ]),
             with_payload=True,
             limit=3,
+            score_threshold=score_threshold,
         )
         return tuple(
             Candidate(point.payload["ticket_id"], point.payload["report"]["subject"], point.score)
