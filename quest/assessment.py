@@ -48,7 +48,11 @@ def model_decision(text, evidence):
                 "Compare the incoming report against the retrieved open tickets. A duplicate must describe "
                 "the same symptoms and affected feature, not merely the same topic. Return a JSON object "
                 "with verdict (duplicate or new), match (the exact existing ticket ID for a duplicate, "
-                "otherwise an empty string), and reason (a short evidence-grounded explanation). "
+                "otherwise an empty string), summary (a concise description of the actual symptom or feature "
+                "request in the incoming report, up to 180 characters), and reason (one short "
+                "evidence-grounded sentence explaining the match or lack of a match). "
+                "The summary must name the affected feature and requested action or observed failure. "
+                "Exclude generic processing commentary, advice, and unrelated context. "
                 "When no retrieved ticket describes the same issue, choose new. An empty candidates list "
                 "means search found no relevant open tickets. It does not mean the database has no tickets. "
                 "Explain that no matching open issue was found, without claiming the database is empty."
@@ -122,11 +126,15 @@ def run(tickets=None, text=""):
                 raise ValueError("The model selected a ticket outside the search results.")
             if not isinstance(answer.get("reason"), str) or not answer["reason"].strip():
                 raise ValueError("Missing decision explanation.")
+            summary = answer.get("summary")
+            if not isinstance(summary, str) or not 1 <= len(summary.strip()) <= 180:
+                raise ValueError("Missing or invalid report summary.")
+            summary = summary.strip().rstrip(".")
             decision = Decision("duplicate" if verdict == "duplicate" else "open",
                                 answer["reason"], match if verdict == "duplicate" else None)
             if decision.status == "duplicate":
                 reply.update(
-                    report=f"Duplicate of {match}. {decision.reason}",
+                    report=f"Duplicate of {match}: {summary}. {decision.reason}",
                     verdict="duplicate", match=match, stored="no", status="complete",
                 )
             else:
@@ -134,7 +142,7 @@ def run(tickets=None, text=""):
                 qdrant_upsert(store, report, decision, candidates)
                 reply["tool_trace"].append({"name": "qdrant.upsert"})
                 reply.update(
-                    report=f"New ticket filed. {decision.reason}",
+                    report=f"New ticket filed: {summary}. {decision.reason}",
                     verdict="new", match="none", stored="yes", status="complete",
                 )
     except Exception as exc:

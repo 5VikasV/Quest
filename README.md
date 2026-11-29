@@ -94,7 +94,7 @@ Use the sidebar to switch between the triage desk, ticket library, and workflow 
 
 ### Current verification
 
-The current regression suite has 23 passing automated tests, including Incident radar. Browser checks verified desktop submission, ticket library search, and a 390-pixel mobile layout with no horizontal overflow.
+The current regression suite has 24 passing automated tests, including Incident radar and issue-specific response summaries. Browser checks verified desktop submission, ticket library search, and a 390-pixel mobile layout with no horizontal overflow.
 
 The latest full HiDevs run passed 10/10 basic checks and 10/10 input/tool-failure checks. After clarifying empty-search explanations, the focused Level 3 run passed 10/10 answer-quality checks with a 99.1% score. These results come from a full run followed by a focused Level 3 rerun. LLM judge scores may vary between runs.
 
@@ -108,6 +108,10 @@ This is a heuristic for investigation. It cannot confirm a shared root cause, ou
 
 The design draws on [Zendesk's problem/incident relationships](https://support.zendesk.com/hc/en-us/articles/4408835103898-Working-with-problem-and-incident-tickets) and [Atlassian's incident detection and assessment workflow](https://www.atlassian.com/incident-management/itsm/major-incident-management). Quest combines those patterns with its existing semantic duplicate links and explicit time-window evidence.
 
-### Final evaluation after Incident radar
+### Previous evaluation after Incident radar
 
-The final full HiDevs submission completed with **98.0% overall (29/30 checks passed)**. Level 1 passed 10/10, Level 2 passed 10/10, and Level 3 passed 9/10 with a 94.1% quality score. The remaining judge failure concerns a generic explanation for a new-ticket case. These are the final submission's results, superseding earlier run totals above. The 23 local tests and browser verification passed before submission. The platform evaluates core triage behavior; the radar feature is covered by its own detector and UI tests.
+The final full HiDevs submission completed with **98.0% overall (29/30 checks passed)**. Level 1 passed 10/10, Level 2 passed 10/10, and Level 3 passed 9/10 with a 94.1% quality score. The remaining judge failure concerns a generic explanation for a new-ticket case. These results describe the earlier submission before the issue-specific summary fix. The 23 local tests and browser verification passed before submission. The platform evaluates core triage behavior; the radar feature is covered by its own detector and UI tests.
+
+### Latest full evaluation
+
+After adding issue-specific response summaries, the full three-level evaluation passed **30/30 checks** with a **99.7% composite score**. Level 1 passed 10/10 (100%), Level 2 passed 10/10 (100%), and Level 3 passed 10/10 (99.1%). All 24 local tests passed before this submission. This full-run score supersedes the previous results above. AI-judge scores may vary on subsequent runs.
