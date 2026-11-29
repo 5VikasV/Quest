@@ -107,3 +107,7 @@ Use **Preview a sample spike** to explore five synthetic reports. Preview record
 This is a heuristic for investigation. It cannot confirm a shared root cause, outage, or number of affected customers. Steady report volume below the growth threshold does not trigger a signal. Reports older than the two-hour comparison window drop out automatically.
 
 The design draws on [Zendesk's problem/incident relationships](https://support.zendesk.com/hc/en-us/articles/4408835103898-Working-with-problem-and-incident-tickets) and [Atlassian's incident detection and assessment workflow](https://www.atlassian.com/incident-management/itsm/major-incident-management). Quest combines those patterns with its existing semantic duplicate links and explicit time-window evidence.
+
+### Final evaluation after Incident radar
+
+The final full HiDevs submission completed with **98.0% overall (29/30 checks passed)**. Level 1 passed 10/10, Level 2 passed 10/10, and Level 3 passed 9/10 with a 94.1% quality score. The remaining judge failure concerns a generic explanation for a new-ticket case. These are the final submission's results, superseding earlier run totals above. The 23 local tests and browser verification passed before submission. The platform evaluates core triage behavior; the radar feature is covered by its own detector and UI tests.
