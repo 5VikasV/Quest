@@ -50,15 +50,6 @@ def load_example() -> None:
 styles = (Path(__file__).parent / "quest" / "style.css").read_text()
 st.html(f"<style>{styles}</style>")
 
-with st.sidebar:
-    st.html('<div class="brand"><span class="brand-mark">✦</span> quest<span class="brand-period">.</span></div>')
-    st.caption('SUPPORT WORKSPACE')
-    page = st.radio('Workspace', ['Triage desk', 'Ticket library', 'How it works'], label_visibility='collapsed')
-    st.divider()
-    st.markdown('**Local workspace**')
-    st.caption('Your ticket data stays on this computer. Use synthetic reports in this demo.')
-    st.caption('Dashboard decisions use the calibrated semantic policy.')
-
 try:
     with st.spinner('Opening your workspace…'):
         triage = boot()
@@ -74,6 +65,34 @@ except Exception as exc:
     logger.error('history_failed error_type=%s', type(exc).__name__)
     st.error('Ticket history is unavailable. Refresh to try again.')
     st.stop()
+
+
+def open_review_queue():
+    st.session_state.navigation = "Ticket library"
+    st.session_state.library_status = "Needs review"
+
+
+review_count = sum(ticket.decision.status == "needs_review" for ticket in tickets)
+open_count = sum(ticket.decision.status == "open" for ticket in tickets)
+with st.sidebar:
+    st.html('<div class="brand"><span class="brand-mark">✦</span><span>quest<span class="brand-period">.</span></span></div>')
+    st.html('<div class="workspace-switch"><span class="workspace-avatar">Q</span><div><strong>Support workspace</strong><span>Personal · Local storage</span></div></div>')
+    st.html('<div class="nav-heading">WORKSPACE</div>')
+    page = st.radio(
+        'Workspace', ['Triage desk', 'Ticket library', 'How it works'],
+        label_visibility='collapsed', key='navigation',
+    )
+    st.html(f'<div class="queue-heading">YOUR QUEUE</div><div class="sidebar-stats"><div><strong>{open_count}</strong><span>Open issues</span></div><div><strong>{review_count}</strong><span>Need review</span></div></div>')
+    with st.container(key='review_shortcut'):
+        st.html(f'<div class="review-copy"><span class="review-dot"></span><strong>{"Review queue is clear" if not review_count else "Ready for a closer look"}</strong><p>{"Every report has a decision." if not review_count else "Check uncertain matches and decide what happens next."}</p></div>')
+        st.button(
+            f'Review {review_count} report' + ('s' if review_count != 1 else ''),
+            key='open_review_queue', on_click=open_review_queue,
+            disabled=not review_count, width='stretch',
+        )
+    with st.container(key='sidebar_footer'):
+        st.html('<div class="storage-card"><div><span class="connection-dot"></span><strong>Search index ready</strong></div><p>Reports saved on this computer.</p><span class="storage-mode">LOCAL WORKSPACE</span></div>')
+        st.caption('Use synthetic reports in this demo.')
 
 
 def badge(status):
@@ -174,7 +193,7 @@ elif page == 'Ticket library':
     search, product, status = st.columns([2, 1, 1])
     query = search.text_input('Search tickets', placeholder='Search subject, description, or ticket ID…')
     area_filter = product.selectbox('Product area', ['All products', *AREAS])
-    status_filter = status.selectbox('Status', ['All statuses', 'Open', 'Duplicate', 'Needs review'])
+    status_filter = status.selectbox('Status', ['All statuses', 'Open', 'Duplicate', 'Needs review'], key='library_status')
     status_map = {'Open': 'open', 'Duplicate': 'duplicate', 'Needs review': 'needs_review'}
     filtered = [t for t in tickets if (not query or query.casefold() in (t.ticket_id + ' ' + t.report.text).casefold()) and (area_filter == 'All products' or t.report.product_area == area_filter) and (status_filter == 'All statuses' or t.decision.status == status_map[status_filter])]
     st.caption(f'{len(filtered)} reports found')
