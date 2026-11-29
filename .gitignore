@@ -2,3 +2,10 @@
 .quest/
 __pycache__/
 .pytest_cache/
+
+.hidevs/
+.env
+.env.*
+.eval_artifacts/
+
+.~lock.*#

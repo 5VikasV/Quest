@@ -116,7 +116,7 @@ class QdrantStore:
         self.client.upsert(
             COLLECTION,
             points=[models.PointStruct(
-                id=str(request_id), vector=self.embedder.embed(report.text), payload=asdict(ticket),
+                id=str(request_id), vector=self.embedder.embed(report.text), payload={**asdict(ticket), "text": report.text},
             )],
             wait=True,
         )

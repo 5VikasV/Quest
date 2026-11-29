@@ -72,3 +72,18 @@ The reopen action follows GitHub's reversible duplicate marking workflow. Local 
 
 - [GitHub duplicate marking and undo](https://docs.github.com/en/issues/tracking-your-work-with-issues/administering-issues/marking-issues-or-pull-requests-as-a-duplicate)
 - [Qdrant FastEmbed](https://qdrant.tech/documentation/embeddings/fastembed/)
+
+## HiDevs assessment
+
+The assessment entry point uses OpenAI to compare the incoming report against retrieved Qdrant records and validate the parent ID before persisting the decision. The dashboard continues to use the local calibrated policy.
+
+Create a private `.env` in the project root with `OPENAI_API_KEY=your_key`. The assessment sends synthetic ticket text and retrieved candidate details to OpenAI. The default model is `gpt-4.1-mini`, configurable through `QUEST_OPENAI_MODEL`. API usage is billed to your OpenAI project. Credentials and evaluator artifacts are ignored by Git.
+
+```bash
+uv sync --locked
+uv run hidevs-eval login
+uv run hidevs-eval preflight --config agent_config.yaml
+uv run hidevs-eval eval --config agent_config.yaml
+```
+
+The config maps the platform names to the assessment entry and real Qdrant operations. Error replies retain all required output fields and report failure. The saved duplicate report references the existing parent ticket.

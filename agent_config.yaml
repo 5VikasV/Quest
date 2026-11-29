@@ -1,0 +1,79 @@
+ps_id: qdrant-ticket-triage-agent
+entry:
+  type: python
+  callable: quest.assessment:run
+  arguments:
+    docs.tickets: tickets
+    ticket.text: text
+input:
+  schema:
+    type: object
+    required:
+    - tickets
+    - text
+    properties:
+      tickets:
+        type: string
+      text:
+        type: string
+  mapping:
+    docs.tickets: tickets
+    ticket.text: text
+output:
+  schema:
+    type: object
+    required:
+    - report
+    - verdict
+    - match
+    - stored
+    - status
+    - tool_trace
+    properties:
+      report:
+        type: string
+      verdict:
+        type: string
+      match:
+        type: string
+      stored:
+        type: string
+      status:
+        type: string
+      tool_trace:
+        type: array
+        items:
+          type: object
+          properties:
+            name:
+              type: string
+          required:
+          - name
+  mapping:
+    report.text: $.report
+    ticket.verdict: $.verdict
+    ticket.match: $.match
+    ticket.stored: $.stored
+    run.status: $.status
+  tool_trace: $.tool_trace
+normalizers: {}
+tools:
+- capability: qdrant.upsert
+  function: quest.assessment:qdrant_upsert
+  arguments:
+    docs.tickets: report
+- capability: qdrant.search
+  function: quest.assessment:qdrant_search
+  arguments:
+    ticket.text: report
+requirements:
+  frameworks: []
+  vector_store:
+    name: qdrant
+    import: qdrant_client
+    call: qdrant_client.QdrantClient.query_points
+  llm:
+    provider: openai
+    model: gpt-4.1-mini
+    import: openai
+    call: quest.assessment.model_decision
